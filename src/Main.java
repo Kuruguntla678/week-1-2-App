@@ -1,75 +1,67 @@
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.*;
 
-class TokenBucket {
-    private int tokens;
-    private final int maxTokens;
-    private final double refillRate; // tokens per second
-    private long lastRefillTime;
-
-    public TokenBucket(int maxTokens, double refillRate) {
-        this.maxTokens = maxTokens;
-        this.refillRate = refillRate;
-        this.tokens = maxTokens;
-        this.lastRefillTime = System.currentTimeMillis();
-    }
-
-    // Refill tokens based on elapsed time
-    private synchronized void refill() {
-        long now = System.currentTimeMillis();
-        double tokensToAdd = (now - lastRefillTime) / 1000.0 * refillRate;
-
-        if (tokensToAdd > 0) {
-            tokens = Math.min(maxTokens, tokens + (int) tokensToAdd);
-            lastRefillTime = now;
-        }
-    }
-
-    // Try consuming a token
-    public synchronized boolean allowRequest() {
-        refill();
-        if (tokens > 0) {
-            tokens--;
-            return true;
-        }
-        return false;
-    }
-
-    public synchronized int getRemainingTokens() {
-        refill();
-        return tokens;
-    }
+class TrieNode {
+    Map<Character, TrieNode> children = new HashMap<>();
+    List<String> words = new ArrayList<>(); // store words with this prefix
 }
 
-public class RateLimiter {
-    private final ConcurrentHashMap<String, TokenBucket> clientBuckets = new ConcurrentHashMap<>();
+public class AutocompleteSystem {
 
-    private static final int MAX_REQUESTS = 1000;
-    private static final double REFILL_RATE = 1000.0 / 3600.0; // per second
+    private TrieNode root;
+    private Map<String, Integer> frequencyMap;
 
-    public boolean checkRateLimit(String clientId) {
-        TokenBucket bucket = clientBuckets.computeIfAbsent(
-                clientId,
-                k -> new TokenBucket(MAX_REQUESTS, REFILL_RATE)
-        );
+    public AutocompleteSystem() {
+        root = new TrieNode();
+        frequencyMap = new HashMap<>();
+    }
 
-        boolean allowed = bucket.allowRequest();
+    // Insert query into Trie
+    public void insert(String query) {
+        frequencyMap.put(query, frequencyMap.getOrDefault(query, 0) + 1);
 
-        if (allowed) {
-            System.out.println("Allowed (" + bucket.getRemainingTokens() + " remaining)");
-        } else {
-            System.out.println("Denied (0 remaining, retry later)");
+        TrieNode node = root;
+        for (char c : query.toCharArray()) {
+            node.children.putIfAbsent(c, new TrieNode());
+            node = node.children.get(c);
+            node.words.add(query); // store query for prefix
+        }
+    }
+
+    // Search top 10 suggestions
+    public List<String> search(String prefix) {
+        TrieNode node = root;
+
+        // Traverse Trie
+        for (char c : prefix.toCharArray()) {
+            if (!node.children.containsKey(c)) {
+                return new ArrayList<>();
+            }
+            node = node.children.get(c);
         }
 
-        return allowed;
+        List<String> results = node.words;
+
+        // Sort by frequency (descending)
+        results.sort((a, b) -> frequencyMap.get(b) - frequencyMap.get(a));
+
+        // Return top 10
+        return results.subList(0, Math.min(10, results.size()));
+    }
+
+    // Update frequency (when user searches)
+    public void updateFrequency(String query) {
+        insert(query); // reuse insert
     }
 
     public static void main(String[] args) {
-        RateLimiter limiter = new RateLimiter();
+        AutocompleteSystem system = new AutocompleteSystem();
 
-        String client = "abc123";
+        system.insert("java tutorial");
+        system.insert("javascript");
+        system.insert("java download");
+        system.insert("java tutorial");
+        system.insert("java tutorial");
 
-        for (int i = 0; i < 1005; i++) {
-            limiter.checkRateLimit(client);
-        }
+        System.out.println(system.search("jav"));
     }
 }
