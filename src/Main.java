@@ -1,69 +1,86 @@
 import java.util.*;
 
-public class FlashSaleManager {
+class DNSEntry {
+    String ip;
+    long expiryTime;
 
-    // productId -> stock
-    private HashMap<String, Integer> stockMap = new HashMap<>();
-
-    // productId -> waiting list (FIFO)
-    private HashMap<String, Queue<Integer>> waitingList = new HashMap<>();
-
-    // Add product
-    public void addProduct(String productId, int stock) {
-        stockMap.put(productId, stock);
-        waitingList.put(productId, new LinkedList<>());
+    DNSEntry(String ip, long ttlSeconds) {
+        this.ip = ip;
+        this.expiryTime = System.currentTimeMillis() + ttlSeconds * 1000;
     }
 
-    // Check stock
-    public int checkStock(String productId) {
-        return stockMap.getOrDefault(productId, 0);
+    boolean isExpired() {
+        return System.currentTimeMillis() > expiryTime;
     }
+}
 
-    // Purchase item (thread-safe)
-    public synchronized String purchaseItem(String productId, int userId) {
+public class DNSCache {
 
-        int stock = stockMap.getOrDefault(productId, 0);
+    private final int MAX_SIZE = 3;
 
-        if (stock > 0) {
-            stockMap.put(productId, stock - 1);
-            return "Success! Remaining stock: " + (stock - 1);
-        } else {
-            Queue<Integer> queue = waitingList.get(productId);
-            queue.add(userId);
-            return "Out of stock. Added to waiting list. Position: " + queue.size();
+    // LRU Cache using LinkedHashMap
+    private LinkedHashMap<String, DNSEntry> cache =
+            new LinkedHashMap<>(16, 0.75f, true) {
+                protected boolean removeEldestEntry(Map.Entry<String, DNSEntry> eldest) {
+                    return size() > MAX_SIZE;
+                }
+            };
+
+    private int hits = 0;
+    private int misses = 0;
+
+    // Resolve domain
+    public String resolve(String domain) {
+
+        // Check cache
+        if (cache.containsKey(domain)) {
+            DNSEntry entry = cache.get(domain);
+
+            if (!entry.isExpired()) {
+                hits++;
+                return "Cache HIT → " + entry.ip;
+            } else {
+                cache.remove(domain);
+                System.out.println("Cache EXPIRED for " + domain);
+            }
         }
+
+        // Cache miss → simulate DNS lookup
+        misses++;
+        String ip = queryUpstreamDNS(domain);
+
+        // Store with TTL (example: 5 seconds)
+        cache.put(domain, new DNSEntry(ip, 5));
+
+        return "Cache MISS → " + ip;
     }
 
-    // Process waiting list when stock is refilled
-    public void restock(String productId, int newStock) {
-        stockMap.put(productId, stockMap.getOrDefault(productId, 0) + newStock);
-
-        Queue<Integer> queue = waitingList.get(productId);
-
-        while (stockMap.get(productId) > 0 && !queue.isEmpty()) {
-            int user = queue.poll();
-            stockMap.put(productId, stockMap.get(productId) - 1);
-            System.out.println("User " + user + " from waiting list got the product.");
-        }
+    // Fake DNS lookup
+    private String queryUpstreamDNS(String domain) {
+        return "192.168.1." + new Random().nextInt(255);
     }
 
-    // Main method
-    public static void main(String[] args) {
-        FlashSaleManager manager = new FlashSaleManager();
+    // Cache stats
+    public void getStats() {
+        int total = hits + misses;
+        double hitRate = total == 0 ? 0 : (hits * 100.0 / total);
 
-        manager.addProduct("IPHONE15_256GB", 3);
+        System.out.println("Hits: " + hits);
+        System.out.println("Misses: " + misses);
+        System.out.println("Hit Rate: " + hitRate + "%");
+    }
 
-        System.out.println(manager.checkStock("IPHONE15_256GB"));
+    // Main
+    public static void main(String[] args) throws InterruptedException {
+        DNSCache dns = new DNSCache();
 
-        System.out.println(manager.purchaseItem("IPHONE15_256GB", 101));
-        System.out.println(manager.purchaseItem("IPHONE15_256GB", 102));
-        System.out.println(manager.purchaseItem("IPHONE15_256GB", 103));
+        System.out.println(dns.resolve("google.com")); // MISS
+        System.out.println(dns.resolve("google.com")); // HIT
 
-        // Out of stock now
-        System.out.println(manager.purchaseItem("IPHONE15_256GB", 104));
-        System.out.println(manager.purchaseItem("IPHONE15_256GB", 105));
+        Thread.sleep(6000); // wait for TTL expiry
 
-        // Restock
-        manager.restock("IPHONE15_256GB", 2);
+        System.out.println(dns.resolve("google.com")); // EXPIRED → MISS
+
+        dns.getStats();
     }
 }
