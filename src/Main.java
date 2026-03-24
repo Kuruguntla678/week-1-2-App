@@ -1,81 +1,107 @@
 import java.util.*;
 
-public class PlagiarismDetector {
+class Event {
+    String url;
+    String userId;
+    String source;
 
-    // n-gram → set of document IDs
-    private HashMap<String, Set<String>> index = new HashMap<>();
+    Event(String url, String userId, String source) {
+        this.url = url;
+        this.userId = userId;
+        this.source = source;
+    }
+}
 
-    private int N = 3; // n-gram size (can use 5 or 7 for better accuracy)
+public class RealTimeAnalytics {
 
-    // Add document to database
-    public void addDocument(String docId, String text) {
-        List<String> ngrams = generateNGrams(text);
+    // Total page views
+    private Map<String, Integer> pageViews = new HashMap<>();
 
-        for (String gram : ngrams) {
-            index.putIfAbsent(gram, new HashSet<>());
-            index.get(gram).add(docId);
-        }
+    // Unique visitors per page
+    private Map<String, Set<String>> uniqueVisitors = new HashMap<>();
+
+    // Traffic source count
+    private Map<String, Integer> trafficSources = new HashMap<>();
+
+    // 🔹 Process incoming event
+    public void processEvent(Event event) {
+
+        // 1. Count page views
+        pageViews.put(event.url,
+                pageViews.getOrDefault(event.url, 0) + 1);
+
+        // 2. Track unique users
+        uniqueVisitors
+                .computeIfAbsent(event.url, k -> new HashSet<>())
+                .add(event.userId);
+
+        // 3. Count traffic source
+        trafficSources.put(event.source,
+                trafficSources.getOrDefault(event.source, 0) + 1);
     }
 
-    // Analyze new document
-    public void analyzeDocument(String docId, String text) {
-        List<String> ngrams = generateNGrams(text);
+    // 🔹 Get Top 10 Pages
+    public List<Map.Entry<String, Integer>> getTopPages() {
 
-        HashMap<String, Integer> matchCount = new HashMap<>();
+        PriorityQueue<Map.Entry<String, Integer>> minHeap =
+                new PriorityQueue<>(Map.Entry.comparingByValue());
 
-        // Count matches
-        for (String gram : ngrams) {
-            if (index.containsKey(gram)) {
-                for (String existingDoc : index.get(gram)) {
-                    matchCount.put(existingDoc,
-                            matchCount.getOrDefault(existingDoc, 0) + 1);
-                }
+        for (Map.Entry<String, Integer> entry : pageViews.entrySet()) {
+            minHeap.offer(entry);
+            if (minHeap.size() > 10) {
+                minHeap.poll(); // remove smallest
             }
         }
 
-        // Show results
-        for (String doc : matchCount.keySet()) {
-            int matches = matchCount.get(doc);
-            double similarity = (matches * 100.0) / ngrams.size();
-
-            System.out.println("Compared with: " + doc);
-            System.out.println("Matching n-grams: " + matches);
-            System.out.println("Similarity: " + similarity + "%");
-
-            if (similarity > 50) {
-                System.out.println("⚠️ PLAGIARISM DETECTED");
-            }
-            System.out.println();
-        }
-    }
-
-    // Generate n-grams
-    private List<String> generateNGrams(String text) {
-        List<String> result = new ArrayList<>();
-        String[] words = text.toLowerCase().split("\\s+");
-
-        for (int i = 0; i <= words.length - N; i++) {
-            StringBuilder gram = new StringBuilder();
-            for (int j = 0; j < N; j++) {
-                gram.append(words[i + j]).append(" ");
-            }
-            result.add(gram.toString().trim());
-        }
+        List<Map.Entry<String, Integer>> result = new ArrayList<>(minHeap);
+        result.sort((a, b) -> b.getValue() - a.getValue()); // descending
 
         return result;
     }
 
-    // Main method
-    public static void main(String[] args) {
-        PlagiarismDetector detector = new PlagiarismDetector();
+    // 🔹 Display dashboard
+    public void getDashboard() {
 
-        // Existing documents
-        detector.addDocument("essay_089", "this is a sample essay for testing plagiarism detection system");
-        detector.addDocument("essay_092", "this is a sample essay for testing plagiarism detection system with extra content");
+        System.out.println("Top Pages:");
 
-        // New document
-        String newDoc = "this is a sample essay for testing plagiarism detection";
+        List<Map.Entry<String, Integer>> topPages = getTopPages();
 
-        detector.analyzeDocument("essay_123", newDoc);
+        int rank = 1;
+        for (Map.Entry<String, Integer> entry : topPages) {
+
+            String url = entry.getKey();
+            int views = entry.getValue();
+            int unique = uniqueVisitors.get(url).size();
+
+            System.out.println(rank + ". " + url +
+                    " - " + views + " views (" + unique + " unique)");
+
+            rank++;
+        }
+
+        System.out.println("\nTraffic Sources:");
+        for (Map.Entry<String, Integer> entry : trafficSources.entrySet()) {
+            System.out.println(entry.getKey() + " : " + entry.getValue());
+        }
+    }
+
+    // 🔹 Simulate real-time processing
+    public static void main(String[] args) throws InterruptedException {
+
+        RealTimeAnalytics analytics = new RealTimeAnalytics();
+
+        // Simulated events
+        analytics.processEvent(new Event("/article/breaking-news", "user1", "google"));
+        analytics.processEvent(new Event("/article/breaking-news", "user2", "facebook"));
+        analytics.processEvent(new Event("/sports/championship", "user3", "direct"));
+        analytics.processEvent(new Event("/article/breaking-news", "user1", "google")); // repeat user
+
+        // Simulate dashboard refresh every 5 sec
+        while (true) {
+            System.out.println("\n--- DASHBOARD ---");
+            analytics.getDashboard();
+
+            Thread.sleep(5000); // 5 seconds
+        }
     }
 }
