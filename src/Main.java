@@ -1,66 +1,69 @@
 import java.util.*;
 
-public class UsernameChecker {
+public class FlashSaleManager {
 
-    private HashMap<String, Integer> users = new HashMap<>();
+    // productId -> stock
+    private HashMap<String, Integer> stockMap = new HashMap<>();
 
-    private HashMap<String, Integer> attempts = new HashMap<>();
+    // productId -> waiting list (FIFO)
+    private HashMap<String, Queue<Integer>> waitingList = new HashMap<>();
 
-    private int userId = 1;
-
-    public void registerUser(String username) {
-        users.put(username, userId++);
+    // Add product
+    public void addProduct(String productId, int stock) {
+        stockMap.put(productId, stock);
+        waitingList.put(productId, new LinkedList<>());
     }
 
-    public boolean checkAvailability(String username) {
-        attempts.put(username, attempts.getOrDefault(username, 0) + 1);
-
-        return !users.containsKey(username);
+    // Check stock
+    public int checkStock(String productId) {
+        return stockMap.getOrDefault(productId, 0);
     }
 
-    public List<String> suggestAlternatives(String username) {
-        List<String> result = new ArrayList<>();
+    // Purchase item (thread-safe)
+    public synchronized String purchaseItem(String productId, int userId) {
 
-        for (int i = 1; i <= 3; i++) {
-            String newName = username + i;
-            if (!users.containsKey(newName)) {
-                result.add(newName);
-            }
+        int stock = stockMap.getOrDefault(productId, 0);
+
+        if (stock > 0) {
+            stockMap.put(productId, stock - 1);
+            return "Success! Remaining stock: " + (stock - 1);
+        } else {
+            Queue<Integer> queue = waitingList.get(productId);
+            queue.add(userId);
+            return "Out of stock. Added to waiting list. Position: " + queue.size();
         }
-
-        return result;
     }
 
-    public String getMostAttempted() {
-        String maxUser = "";
-        int max = 0;
+    // Process waiting list when stock is refilled
+    public void restock(String productId, int newStock) {
+        stockMap.put(productId, stockMap.getOrDefault(productId, 0) + newStock);
 
-        for (String key : attempts.keySet()) {
-            if (attempts.get(key) > max) {
-                max = attempts.get(key);
-                maxUser = key;
-            }
+        Queue<Integer> queue = waitingList.get(productId);
+
+        while (stockMap.get(productId) > 0 && !queue.isEmpty()) {
+            int user = queue.poll();
+            stockMap.put(productId, stockMap.get(productId) - 1);
+            System.out.println("User " + user + " from waiting list got the product.");
         }
-
-        return maxUser + " (" + max + " attempts)";
     }
 
     // Main method
     public static void main(String[] args) {
-        UsernameChecker uc = new UsernameChecker();
+        FlashSaleManager manager = new FlashSaleManager();
 
-        uc.registerUser("john_doe");
-        uc.registerUser("admin");
+        manager.addProduct("IPHONE15_256GB", 3);
 
-        System.out.println(uc.checkAvailability("john_doe"));   // false
-        System.out.println(uc.checkAvailability("jane_smith")); // true
+        System.out.println(manager.checkStock("IPHONE15_256GB"));
 
-        System.out.println(uc.suggestAlternatives("john_doe"));
+        System.out.println(manager.purchaseItem("IPHONE15_256GB", 101));
+        System.out.println(manager.purchaseItem("IPHONE15_256GB", 102));
+        System.out.println(manager.purchaseItem("IPHONE15_256GB", 103));
 
-        uc.checkAvailability("admin");
-        uc.checkAvailability("admin");
-        uc.checkAvailability("admin");
+        // Out of stock now
+        System.out.println(manager.purchaseItem("IPHONE15_256GB", 104));
+        System.out.println(manager.purchaseItem("IPHONE15_256GB", 105));
 
-        System.out.println(uc.getMostAttempted());
+        // Restock
+        manager.restock("IPHONE15_256GB", 2);
     }
 }
